@@ -1,3 +1,5 @@
+import { debtTags, debtUnit } from './debt-references';
+import { baseTags, indexUrl, rateTag } from './base-sources';
 import { estimateOperatingWorkingCapital } from '../financials/operating-working-capital';
 import {
   depreciationAmortization,
@@ -41,6 +43,37 @@ interface Sub {
     };
   };
 }
+// The same filing cutoff applies to regular refreshes and targeted cache supplements.
+export function valuationSupplement(
+  raw: Raw,
+  cik: string,
+  latest: Pick<Fact, 'end' | 'filed'>,
+  tags: readonly string[] = [...baseTags, ...debtTags],
+) {
+  if (String(raw.cik).padStart(10, '0') !== cik) throw Error('CIK身份不匹配');
+  return tags.flatMap((tag) =>
+    (
+      raw.facts['us-gaap']?.[tag]?.units[
+        tag === rateTag ? 'pure' : debtUnit(tag)
+      ] ?? []
+    )
+      .filter(
+        (f) =>
+          /^10-[KQ]$/.test(f.form) &&
+          f.filed <= latest.filed &&
+          f.end <= latest.end &&
+          Number.isFinite(f.val) &&
+          f.val >= 0,
+      )
+      .map((f) => ({
+        ...f,
+        unit: tag === rateTag ? 'pure' : debtUnit(tag),
+        concept: 'us-gaap:' + tag,
+        url: indexUrl(cik, f.accn),
+      })),
+  );
+}
+
 export function valuationBaseline(
   raw: Raw,
   sub: Sub,
@@ -257,6 +290,7 @@ export function valuationBaseline(
       historicalTaxRate: historicalEffectiveTaxRate(taxExpense, pretaxIncome),
       capital,
     },
+    baseSupplement: valuationSupplement(raw, cik, latest),
     ticker,
     cik,
     name: sub.name ?? null,

@@ -1,37 +1,21 @@
-import { Card, Tabs } from 'antd';
-import { DcfCalculator } from './DCF/index.js';
-import { MultipleValuation } from './MultipleValuation/index.js';
+import { Flex } from 'antd';
+import { PersonalReflection } from './PersonalReflection.js';
+import type { FinancialPeriod } from '@company-research/shared';
+import { BaseFinancials } from './BaseFinancials/index.js';
+
 export function IntrinsicValuation({
-  ticker,
+  cik,
+  latest,
   revision = 0,
 }: {
-  ticker: string;
+  cik: string;
+  latest?: FinancialPeriod;
   revision?: number;
 }) {
   return (
-    <Tabs
-      defaultActiveKey="dcf"
-      destroyOnHidden={false}
-      items={[
-        {
-          key: 'dcf',
-          label: 'DCF',
-          children: (
-            <Card className="valuation-card" title="内在价值">
-              <DcfCalculator ticker={ticker} revision={revision} />
-            </Card>
-          ),
-        },
-        {
-          key: 'multiples',
-          label: 'PE & PEG',
-          children: (
-            <Card className="valuation-card">
-              <MultipleValuation ticker={ticker} revision={revision} />
-            </Card>
-          ),
-        },
-      ]}
-    />
+    <Flex vertical gap={16}>
+      <BaseFinancials key={cik} cik={cik} latest={latest} revision={revision} />
+      <PersonalReflection />
+    </Flex>
   );
 }

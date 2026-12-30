@@ -212,7 +212,7 @@ export function storedAnnualDepreciation(
   item: unknown,
   start: string,
   end: string,
-  ocf: OwnerEarningsSource,
+  ocf: Pick<OwnerEarningsSource, 'accn' | 'filed'>,
 ): OwnerEarningsFact | null {
   if (
     !isObject(item) ||
@@ -242,20 +242,8 @@ export function storedAnnualDepreciation(
     )
   )
     return null;
-  const complete =
-    sources.length === 1 &&
-    (TOTALS.some((t) => sources[0].concept === `us-gaap:${t}`) ||
-      (sources[0].kind === 'total' &&
-        typeof sources[0].evidence === 'string' &&
-        /SHA256 [a-f0-9]{64}/.test(sources[0].evidence)));
-  const pair =
-    sources.length === 2 &&
-    new Set(sources.map((s) => s.concept)).size === 2 &&
-    Object.keys(KINDS).every((t) =>
-      sources.some((s) => s.concept === `us-gaap:${t}`),
-    );
   if (
-    (!complete && !pair) ||
+    !completeDepreciationSources(sources) ||
     Math.abs(sources.reduce((n, s) => n + Number(s.val), 0) - item.value) > 0.01
   )
     return null;
@@ -268,4 +256,22 @@ export function storedAnnualDepreciation(
       typeof item.calculation === 'string' ? item.calculation : undefined,
     policyVersion: DA_POLICY,
   };
+}
+
+export function completeDepreciationSources(
+  sources: Record<string, unknown>[],
+) {
+  const complete =
+    sources.length === 1 &&
+    (TOTALS.some((t) => sources[0].concept === `us-gaap:${t}`) ||
+      (sources[0].kind === 'total' &&
+        typeof sources[0].evidence === 'string' &&
+        /SHA256 [a-f0-9]{64}/.test(sources[0].evidence)));
+  const pair =
+    sources.length === 2 &&
+    new Set(sources.map((s) => s.concept)).size === 2 &&
+    Object.keys(KINDS).every((t) =>
+      sources.some((s) => s.concept === `us-gaap:${t}`),
+    );
+  return complete || pair;
 }

@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement, isValidElement } from 'react';
+import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   targetBuyPrice,
   peValue,
   type MultipleYear,
 } from '@company-research/shared';
-import { Card, Tabs, type TabsProps } from 'antd';
+import { BaseFinancials } from '../src/pages/CompanyDetail/Valuation/BaseFinancials/index.js';
 import { MarginOfSafety } from '../src/pages/CompanyDetail/Valuation/components/MarginOfSafety.js';
 import { IntrinsicValuation } from '../src/pages/CompanyDetail/Valuation/index.js';
 import {
@@ -86,28 +86,13 @@ test('shared safety reference table includes row labels and four fixed ratios, r
   assert.ok(!html.includes('dcf-parameter-label'));
   assert.ok(html.includes('table-layout:fixed'));
 });
-test('intrinsic tabs contain only DCF and PE & PEG, default to DCF and keep visited modules mounted', () => {
-  const node = IntrinsicValuation({ ticker: 'TEST' });
-  const props = node.props as TabsProps;
-  assert.equal(node.type, Tabs);
-  assert.equal(node.props.defaultActiveKey, 'dcf');
-  assert.equal(node.props.destroyOnHidden, false);
-  assert.deepEqual(
-    props.items!.map((x) => x.key),
-    ['dcf', 'multiples'],
-  );
-  assert.deepEqual(
-    props.items!.map((x) => x.label),
-    ['DCF', 'PE & PEG'],
-  );
-  const multiples = props.items![1].children;
-  assert.ok(isValidElement<{ title?: string; className?: string }>(multiples));
-  assert.equal(multiples.type, Card);
-  assert.equal(multiples.props.title, undefined);
-  assert.equal(multiples.props.className, 'valuation-card');
+test('valuation opens base financials without secondary tabs', () => {
+  const node = IntrinsicValuation({ cik: '0000000001', revision: 2 });
+  assert.equal(node.props.children[0].type, BaseFinancials);
+  assert.equal(node.props.children[0].props.revision, 2);
   const html = renderToStaticMarkup(node);
-  assert.match(html, /aria-selected="true"[^>]*>[\s\S]*?DCF/);
-  assert.ok(html.includes('现金流折现'));
+  assert.doesNotMatch(html, /role="tablist"/);
+  assert.match(html, /个人思考/);
   for (const removed of [
     'Owner Earnings',
     'Historical Financial Data',

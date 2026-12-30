@@ -22,6 +22,7 @@ import {
 import { qname } from '../revenue/parser/facts.cjs';
 import {
   discoverFilings,
+  filingReferences,
   filingIdentity,
   record,
   validateFilingReference,
@@ -223,6 +224,44 @@ export class SecFilingsService {
     return result;
   }
   /** Reads only the last discovered window; never refreshes an expired index on GET. */
+  async cachedReferences(cik: string) {
+    return (await this.cachedIndex(cik)).filings;
+  }
+
+  async cachedIndex(cik: string) {
+    this.cik(cik);
+    try {
+      const saved = JSON.parse(
+        gunzipSync(
+          await readFile(join(this.root, cik, 'submissions.json.gz')),
+          { maxOutputLength: 20 * 1024 * 1024 },
+        ).toString(),
+      );
+      if (
+        saved.version === 1 &&
+        String(saved.data.cik).padStart(10, '0') === cik
+      )
+        return {
+          filings: filingReferences(saved.data, cik).filings,
+          sic:
+            typeof saved.data.sic === 'string' && /^\d{4}$/.test(saved.data.sic)
+              ? (saved.data.sic as string)
+              : null,
+          sicDate:
+            typeof saved.fetchedAt === 'string'
+              ? (saved.fetchedAt.slice(0, 10) as string)
+              : null,
+        };
+    } catch {
+      /* Fall back to the validated discovery snapshot only. */
+    }
+    return {
+      filings: (await this.cachedDiscovery(cik))?.filings ?? [],
+      sic: null,
+      sicDate: null,
+    };
+  }
+
   async cachedDiscovery(cik: string): Promise<FilingDiscovery | null> {
     this.cik(cik);
     try {

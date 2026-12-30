@@ -1,3 +1,4 @@
+import { completeYears } from '../utils/financial-analysis.js';
 import { CompetitiveAdvantage } from '../CompetitiveAdvantage/index.js';
 import { useEnterpriseQuality } from '../hooks/useEnterpriseQuality.js';
 import { ResearchReport } from '../ResearchReport/index.js';
@@ -174,8 +175,11 @@ export function CompanyResearchSections({
             label: '内在价值',
             children: (
               <IntrinsicValuation
+                latest={completeYears(detail).find(
+                  (row) => row.currency === 'USD',
+                )}
+                cik={detail.cik}
                 key={detail.cik}
-                ticker={detail.ticker}
                 revision={revision}
               />
             ),

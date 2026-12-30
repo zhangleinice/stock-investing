@@ -31,6 +31,7 @@
     "db:migrate:dev": "npm run db:migrate:dev --workspace=@company-research/api --",
     "db:status": "npm run db:status --workspace=@company-research/api --",
     "test:db": "npm run build:api && node --test scripts/history/integration/database-cache.test.cjs",
+    "update:references": "node scripts/maintenance/update-valuation-references.cjs",
     "update:wacc": "node scripts/maintenance/update-industry-wacc.cjs",
     "update:pe": "node scripts/maintenance/update-industry-pe.cjs"
   },

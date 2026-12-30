@@ -593,3 +593,56 @@ export function quarterlyRoicHistory(
         ],
   };
 }
+
+// Read one independently verified balance sheet, without requiring a valid tax rate or ROIC.
+export function valuationCapital(
+  row: RoicStoredPeriod | undefined,
+  end: string,
+  cik: string,
+  asOf: string,
+): import('@company-research/shared').BaseCapital {
+  const result = capital(
+    row,
+    end,
+    cik,
+    'endingCapital',
+    asOf,
+    row?.fiscalQuarter === null,
+  );
+  const inputs = result.components;
+  const debt = inputs?.financingDebt;
+  const approved =
+    row &&
+    inputs &&
+    debt &&
+    date(row.periodEnd) === end &&
+    samePeriod(row, envelope(row)) &&
+    envelope(row)?.cik === cik &&
+    inputs.periodEnd === end &&
+    inputs.financeLeasesIncludedInDebt === true &&
+    inputs.accessionNumber &&
+    inputs.filed &&
+    verified(
+      debt,
+      end,
+      undefined,
+      inputs.accessionNumber,
+      inputs.filed,
+      asOf,
+    ) &&
+    debt.value !== null &&
+    debt.value >= 0;
+  return {
+    end,
+    accession: inputs?.accessionNumber ?? null,
+    invested:
+      approved && result.investedCapital !== null
+        ? result.investedCapital / 1e6
+        : null,
+    financingDebt: approved ? debt.value! / 1e6 : null,
+    excludesOperatingLeases:
+      !!approved &&
+      debt.method === 'sec_balance_sheet_and_debt_note' &&
+      !debt.items.some((x) => /OperatingLease/i.test(String(x.concept))),
+  };
+}

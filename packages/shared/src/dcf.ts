@@ -313,6 +313,7 @@ export interface ValuationFact {
   items: Record<string, unknown>[];
 }
 export interface ValuationBaseline {
+  baseSupplement?: import('./valuation-v2/base.js').BaseSource[];
   inputIdentity?: {
     companyFactsHash: string;
     submissionsHash: string;

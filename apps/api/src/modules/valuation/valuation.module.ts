@@ -1,3 +1,5 @@
+import { ReferencesController } from './references/references.controller';
+import { BaseInputsController } from './base-inputs';
 import {
   quarterlyRoicHistory,
   annualRoicHistory,
@@ -256,6 +258,6 @@ export class ValuationController {
 }
 @Module({
   imports: [SecModule, PrismaModule],
-  controllers: [ValuationController],
+  controllers: [ValuationController, BaseInputsController, ReferencesController],
 })
 export class ValuationModule {}

@@ -243,3 +243,17 @@ export function fetchProxyStatement(cik: string, signal?: AbortSignal) {
     signal,
   );
 }
+
+export function getBaseInputs(cik: string, signal: AbortSignal) {
+  return requestJson<import('@company-research/shared').BaseInputs>(
+    `/api/companies/${encodeURIComponent(cik)}/valuation-v2/inputs`,
+    signal,
+  );
+}
+
+export function getMacroReferences(signal: AbortSignal) {
+  return requestJson<import('@company-research/shared').MacroReferences>(
+    '/api/valuation-v2/references',
+    signal,
+  );
+}

@@ -418,3 +418,16 @@ export * from './annual-research.js';
 export * from './quarterly-research.js';
 export * from './material-events.js';
 export * from './proxy-statement.js';
+export * from './valuation-v2/base.js';
+export * from './valuation-v2/reinvestment.js';
+export * from './valuation-v2/forecast.js';
+export * from './valuation-v2/references.js';
+export * from './valuation-v2/capital.js';
+export * from './valuation-v2/debt-cost.js';
+export * from './valuation-v2/wacc.js';
+export * from './valuation-v2/securities.js';
+
+export * from './valuation-v2/terminal.js';
+export * from './valuation-v2/discount.js';
+export * from './valuation-v2/equity-adjustments.js';
+export * from './valuation-v2/intrinsic-value.js';
