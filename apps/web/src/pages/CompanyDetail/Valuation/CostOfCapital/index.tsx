@@ -41,7 +41,7 @@ import {
 
 type Rate = number | null;
 type Key = 'rf' | 'erp' | 'crp';
-type Macro = MacroReferences[keyof MacroReferences];
+type Macro = MacroReferences[Exclude<keyof MacroReferences, 'researchLives'>];
 type Business = BusinessWeight & { key: number };
 const pct = (x: Rate) => valuationPercent(x === null ? null : x * 100);
 const beta = (x: Rate) => x?.toFixed(4) ?? '—';
@@ -114,12 +114,10 @@ const { Text } = Typography;
 function source(r?: Macro) {
   if (!r || r.status === 'missing') return '无参考';
   return (
-    <Tooltip title={r.source.fields + ' · ' + r.fetchedAt + ' · ' + r.version}>
-      <a href={r.source.url} target="_blank" rel="noreferrer">
-        {r.precision === 'month' ? r.dataDate.slice(0, 7) : r.dataDate}
-        {r.status === 'stale' ? ' · 过期' : ''}
-      </a>
-    </Tooltip>
+    <>
+      {r.precision === 'month' ? r.dataDate.slice(0, 7) : r.dataDate}
+      {r.status === 'stale' ? ' · 过期' : ''}
+    </>
   );
 }
 const options = (labels: string[]) =>
@@ -460,7 +458,7 @@ export function CostOfCapital(
               <Tooltip
                 title={
                   (candidate?.basis ?? '请按实际业务选择行业') +
-                  ' · SEC Submissions 获取日 ' +
+                  ' · 行业数据日期 ' +
                   (input?.sicDate ?? '未知')
                 }
               >
@@ -528,7 +526,8 @@ export function CostOfCapital(
                       <Select
                         showSearch
                         placeholder="选择行业"
-                        style={{ width: 225 }}
+                        style={{ width: 280 }}
+                        popupMatchSelectWidth={360}
                         value={row.industry || undefined}
                         options={options(industries.map((i) => i.industry))}
                         onSelect={(industry) =>
@@ -649,10 +648,10 @@ export function CostOfCapital(
             百万股 / 百万美元 · 按股数对应的拆股基准报价
           </Text>
           {f && (
-            <a href={f.url} target="_blank" rel="noreferrer">
-              SEC {f.filed} ·{' '}
-              {input?.shareSource === 'periodEnd' ? '期末' : '申报'}股数
-            </a>
+            <Text>
+              {f.filed} · {input?.shareSource === 'periodEnd' ? '期末' : '申报'}
+              股数
+            </Text>
           )}
         </SpaceRow>
         <SpaceRow>
@@ -701,18 +700,14 @@ export function CostOfCapital(
             columns={[
               {
                 title: '股类',
-                render: (_, c) => (
-                  <Tooltip title={c.member ?? '普通股'}>{c.label}</Tooltip>
-                ),
+                render: (_, c) => c.label,
               },
               {
                 title: '在外股数 · 统计日',
                 render: (_, c) => (
-                  <Tooltip
-                    title={c.rawShares.toLocaleString() + ' 股 · ' + c.context}
-                  >
+                  <>
                     {c.sharesMillions} · {c.asOf}
-                  </Tooltip>
+                  </>
                 ),
               },
               {
@@ -845,13 +840,7 @@ function MarketValue({
   const { method } = market;
   const manual = method === 'manual';
   const book = (
-    <Tooltip
-      key="book"
-      title={
-        '含已核准融资租赁及适用的经营租赁增量 · ' +
-        (capital?.filing?.accession ?? '—')
-      }
-    >
+    <Tooltip key="book" title="含已核准融资租赁及适用的经营租赁增量">
       {fmt(r.book?.value)} · {capital?.filing?.end ?? '—'}
     </Tooltip>
   );
@@ -873,7 +862,6 @@ function MarketValue({
         {refs?.fairValue != null && (
           <Tooltip
             title={
-              'LongTermDebtFairValue · ' +
               capital?.filing?.end +
               ' · 仅作参考，可能未含短借及租赁，不能直接代替全部债务'
             }
@@ -975,7 +963,11 @@ function MarketValue({
                 edit({ confirmation: e.target.checked ? r.scopeKey : '' })
               }
             >
-              已核实全部债务及租赁
+              已核实全部债务及租赁（
+              {r.debtInput.adjustment.leaseStatus === 'reconciled'
+                ? '含经营租赁'
+                : '排除经营租赁'}
+              ）
             </Checkbox>,
           ],
         ])}
@@ -1032,7 +1024,10 @@ function MarketValue({
           : []),
         ['债务贡献', pct(r.debtContribution)],
         [
-          r.securities.active ? '最终 WACC（估算）' : '最终 WACC',
+          r.securities.active ||
+          r.debtInput.adjustment.leaseBasis === 'estimated'
+            ? '最终 WACC（估算）'
+            : '最终 WACC',
           <Text key="wacc" strong style={{ fontSize: 18 }} data-testid="wacc">
             {pending ? '—' : pct(r.wacc)}
           </Text>,

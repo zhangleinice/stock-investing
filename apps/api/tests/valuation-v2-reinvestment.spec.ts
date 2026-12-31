@@ -303,3 +303,78 @@ test('annual reference keeps formal gaps and takes finance ROU exactly once', ()
     -2 / 150,
   );
 });
+
+test('base and 2A select one net investment scope without promoting references', () => {
+  const missing = { value: null, sources: [] };
+  const ppe = { ...period, investment: { ...period.investment, da: missing } };
+  for (const [base, facts, expected, scope] of [
+    [period, [lease, intangible], 60, 'full'],
+    [period, [lease, lease], 48, 'cash+finance'],
+    [period, [], 40, 'cash'],
+    [ppe, [lease, src('Depreciation', 95)], -7, 'ppe'],
+    [
+      ppe,
+      [lease, { ...src('Depreciation', 95), filed: '2025-10-25' }],
+      null,
+      'ppe',
+    ],
+  ] as const) {
+    const m = investmentMetrics({
+      ...metrics,
+      ...capitalSpending(base, [...facts]),
+    });
+    const input = { start, end, label: 'FY', metrics: m };
+    const draft = { capitalize: true, life: 1 };
+    const result = adjustBase(
+      {
+        ...data,
+        period: base,
+        reinvestment: {
+          policyVersion: 'reinvestment-v1',
+          currency: 'USD',
+          annual: [],
+          base: input,
+        },
+      },
+      draft,
+    );
+    const adjusted = adjustedInvestment(input, result, draft);
+    expect(result.netScope).toBe(scope);
+    expect(result.netCapex).toBe(expected);
+    expect(historicalReference(m, value(0)).netCapex.value).toBe(expected);
+    expect(result.adjustedNetCapex).toBe(
+      expected === null ? null : expected + 10,
+    );
+    expect(adjusted.displayNet?.value).toBe(result.adjustedNetCapex);
+    if (scope !== 'full') {
+      expect(adjusted.metrics.netCapex.value).toBeNull();
+      expect(adjusted.metrics.reinvestmentRate.value).toBeNull();
+    }
+  }
+});
+test('base selector matches full periods and does not borrow a TTM for FY', () => {
+  const base = { start: opening, end, label: 'TTM', metrics };
+  const input: BaseInputs = {
+    ...data,
+    period,
+    reinvestment: {
+      policyVersion: 'reinvestment-v1',
+      currency: 'USD',
+      annual: [],
+      base,
+    },
+  };
+  expect(adjustBase(input, {}).netCapex).toBe(40);
+  expect(
+    adjustBase(
+      {
+        ...input,
+        reinvestment: {
+          ...input.reinvestment!,
+          fiscalYear: { ...base, start, label: 'FY' },
+        },
+      },
+      {},
+    ).netCapex,
+  ).toBe(60);
+});

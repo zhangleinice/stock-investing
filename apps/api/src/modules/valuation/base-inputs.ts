@@ -1,3 +1,9 @@
+import {
+  normalizationCoverage,
+  readNotes,
+  type Notes,
+} from './normalization-events';
+import { operatingLeaseEstimate } from '@company-research/shared';
 import { employeeAwards } from './employee-awards';
 import { adjustmentReferences } from './valuation-adjustments';
 import { specialSecurities } from './special-securities';
@@ -179,17 +185,63 @@ function uniqueAmount(found: BaseSource[]) {
     ? total([found[0]])
     : empty();
 }
-function liability(xs: BaseSource[], end: string) {
-  const tag = 'OperatingLeaseLiability',
-    all = select(xs, tag, end),
-    parts = [
-      select(xs, tag + 'Current', end),
-      select(xs, tag + 'Noncurrent', end),
-    ];
-  if (parts.some((x) => x.value === null)) return all;
-  const sum = total(parts.flatMap((x) => x.sources));
-  if (all.value === null) return sum;
-  return all.value === sum.value ? all : empty();
+export function leaseLiability(
+  xs: BaseSource[],
+  end: string,
+  tag = 'OperatingLeaseLiability',
+) {
+  const parts = [tag, tag + 'Current', tag + 'Noncurrent'].map((name) => {
+    const rows = xs.filter(
+      (x) => x.concept === 'us-gaap:' + name && !x.start && x.end === end,
+    );
+    const amount = uniqueAmount(rows);
+    const precise = rows.find((x) => x.decimals != null);
+    return {
+      amount: precise && amount.value != null ? total([precise]) : amount,
+      conflict: !!rows.length && amount.value === null,
+    };
+  });
+  const [all, a, b] = parts.map((x) => x.amount);
+  const bad = { amount: empty(), conflict: true };
+  if (parts.some((x) => x.conflict)) return bad;
+  if (a.value === null || b.value === null)
+    return { amount: all, conflict: false };
+  const sum = total([...a.sources, ...b.sources]);
+  const sources = [...all.sources, ...sum.sources];
+  if (new Set(sources.map((s) => s.accn + s.filed)).size !== 1) return bad;
+  if (all.value === null) return { amount: sum, conflict: false };
+  if (sum.value === all.value) return { amount: all, conflict: false };
+  const widths = sources.map((s) =>
+    s.decimals === 'INF'
+      ? 0
+      : s.decimals != null && /^-?\d+$/.test(String(s.decimals))
+        ? 0.5 * 10 ** -Number(s.decimals)
+        : NaN,
+  );
+  const radius = widths.reduce((s, v) => s + v, 0);
+  return Number.isFinite(radius) &&
+    Math.abs(sources[0].val - sources[1].val - sources[2].val) <= radius
+    ? {
+        amount: all,
+        conflict: false,
+        rounding: {
+          difference: (sources[0].val - sources[1].val - sources[2].val) / 1e6,
+          components: sum.sources,
+        },
+      }
+    : bad;
+}
+function uniqueAmountYears(facts: BaseSource[], end: string) {
+  const rows = facts.filter(
+    (x) =>
+      x.concept ===
+        'us-gaap:OperatingLeaseWeightedAverageRemainingLeaseTerm1' &&
+      x.end === end &&
+      !x.start,
+  );
+  return rows.length && rows.every((x) => x.val === rows[0].val)
+    ? { value: rows[0].val, sources: [rows[0]] }
+    : empty();
 }
 const rdTag = 'ResearchAndDevelopmentExpense';
 type ResearchYear = Pick<BasePeriod, 'start' | 'end' | 'rd'>;
@@ -442,7 +494,14 @@ export function assembleBase(
       rates.every((x) => x.val === rates[0].val && Number.isFinite(x.val))
         ? { value: rates[0].val, sources: [rates[0]] }
         : empty();
-    return { end, debt: liability(items, end), rate };
+    const balance = leaseLiability(items, end);
+    return {
+      end,
+      debt: balance.amount,
+      rate,
+      conflict: balance.conflict,
+      rounding: 'rounding' in balance ? balance.rounding : undefined,
+    };
   };
   const reported = (f: SecFilingReference) =>
     point(
@@ -545,7 +604,16 @@ export function assembleBase(
   if (impairment) issue = '经营租赁存在减值，需核实费用范围';
   result.lease = {
     issue,
-    expense,
+    liabilityConflict: all.some((p) => 'conflict' in p && p.conflict),
+    expense: issue ? empty() : expense,
+    current: select(facts, 'OperatingLeaseLiabilityCurrent', period.end),
+    noncurrent: select(facts, 'OperatingLeaseLiabilityNoncurrent', period.end),
+    financeDebt: leaseLiability(facts, period.end, 'FinanceLeaseLiability')
+      .amount,
+    financeInterest: flow('FinanceLeaseInterestExpense', terms),
+    shortTerm: flow('ShortTermLeaseCost', terms),
+    variable: flow('VariableLeaseCost', terms),
+    remainingYears: uniqueAmountYears(facts, period.end),
     points: quarterly ? all : [first, last],
     payments: flow('OperatingLeasePayments', terms),
     depreciation: direct.every((x) => x.value != null)
@@ -569,6 +637,88 @@ export function assembleBase(
       extra,
     ),
     investment: investmentInputs(cik, period, rows, quarters, b),
+  };
+  // Narrow machine-verifiable path. Never infer that a liability was
+  // stripped from working capital from a missing current portion.
+  const l = result.lease,
+    inputs = result.period.investment;
+  const priorFacts = priorReport
+    ? observations({
+        accn: priorReport.accessionNumber,
+        filed: priorReport.filingDate,
+      })
+    : facts;
+  const initialAsset = select(
+    priorFacts,
+    'OperatingLeaseRightOfUseAsset',
+    opening,
+  );
+  const initialCurrent = select(
+    priorFacts,
+    'OperatingLeaseLiabilityCurrent',
+    opening,
+  );
+  const eligibleExpense = l.expense.value,
+    added = l.additions.value,
+    payments = l.payments?.value;
+  const asset = l.asset.value,
+    beforeAsset = initialAsset.value;
+  const explicitZero = [
+    eligibleExpense,
+    added,
+    asset,
+    beforeAsset,
+    l.openingDebt.value,
+    l.debt.value,
+    payments,
+  ].every((x) => x === 0);
+  const separated =
+    inputs?.capex.sources.length &&
+    inputs.capex.sources.every(
+      (s) => s.concept === 'us-gaap:PaymentsToAcquirePropertyPlantAndEquipment',
+    ) &&
+    inputs.da.sources.length &&
+    inputs.da.sources.every((s) =>
+      [
+        'us-gaap:Depreciation',
+        'us-gaap:AmortizationOfIntangibleAssets',
+      ].includes(s.concept),
+    );
+  const directDep = operatingLeaseEstimate(result).depreciation;
+  // The independent ROU and liability bridges must both reconcile. Without
+  // separate evidence of other changes, a residual cannot be explained away.
+  const roll =
+    beforeAsset != null &&
+    asset != null &&
+    added != null &&
+    directDep != null &&
+    beforeAsset + added - directDep === asset;
+  l.review = {
+    evidence: terms.map((x) => x.accn).join('/'),
+    unnecessary: explicitZero,
+    expenseScope:
+      !issue &&
+      eligibleExpense != null &&
+      l.shortTerm?.value != null &&
+      l.variable?.value != null,
+    separateInvestment: !!separated && roll,
+    movementOther: roll ? 0 : undefined,
+    financeIncluded:
+      result.period.interestExpense?.status === 'verified' &&
+      (l.financeInterest?.value === 0 ||
+        (!!l.financeInterest?.sources.length &&
+          l.financeInterest.sources.every((s) =>
+            extra.some(
+              (x) =>
+                x.accn === s.accn &&
+                x.start === s.start &&
+                x.end === s.end &&
+                x.val === s.val &&
+                x.financeInterestIncluded,
+            ),
+          ))) &&
+      inputs?.closing.excludesOperatingLeases,
+    nwcExcludedBoth: initialCurrent.value === 0 && l.current?.value === 0,
   };
   result.research.push(period.rd);
   // Roll the fiscal cut backwards. Never put an overlapping full FY next to a TTM.
@@ -751,6 +901,24 @@ export class BaseInputsController {
           b.reportDate!.localeCompare(a.reportDate!) ||
           b.filingDate.localeCompare(a.filingDate),
       )[0];
+    const notes: Notes[] = [];
+    const noteTargets = new Set<string>();
+    const noteFacts: BaseSource[] = [];
+    const annualEnd = annualRows[0]?.end;
+    for (const ref of refs) {
+      if (
+        annualEnd &&
+        latest &&
+        ref.cik === cik &&
+        ref.formType === '10-Q' &&
+        ref.reportDate &&
+        ref.reportDate > annualEnd &&
+        ref.reportDate <= latest.reportDate! &&
+        ref.filingDate <= latest.filingDate
+      )
+        if (ref !== latest && !targets.has(ref.accessionNumber))
+          noteTargets.add(ref.accessionNumber);
+    }
     let references: BaseInputs['adjustmentReferences'];
     const capital: CapitalInputs = {
       cik,
@@ -826,6 +994,7 @@ export class BaseInputsController {
         if (targets.delete(latest.accessionNumber))
           try {
             extra.push(...inlineBaseFacts(doc, $));
+            notes.push(readNotes(doc, $));
           } catch {
             /* Optional supplemental facts. */
           }
@@ -850,7 +1019,10 @@ export class BaseInputsController {
             )[0]
         : undefined;
     for (const f of refs.filter(
-      (x) => x === annualAwardSource || targets.has(x.accessionNumber),
+      (x) =>
+        x === annualAwardSource ||
+        noteTargets.has(x.accessionNumber) ||
+        targets.has(x.accessionNumber),
     )) {
       const doc = await this.filings.cachedDocument(f);
       if (doc)
@@ -863,8 +1035,14 @@ export class BaseInputsController {
               capital.issues.push('历史激励披露待核实');
             }
           }
-          if (targets.has(f.accessionNumber))
+          if (noteTargets.has(f.accessionNumber)) {
+            notes.push(readNotes(doc, $));
+            noteFacts.push(...inlineBaseFacts(doc, $));
+          } else if (targets.has(f.accessionNumber)) {
             extra.push(...inlineBaseFacts(doc, $));
+            if (f.reportDate && annualEnd && f.reportDate >= annualEnd)
+              notes.push(readNotes(doc, $));
+          }
         } catch {
           /* incomplete document cannot supply a fact */
         }
@@ -926,6 +1104,7 @@ export class BaseInputsController {
       end: selected.end,
       label: selected.label,
       metrics: selected.metrics,
+      breakdown: selected.breakdown,
     };
     result.reinvestment = {
       policyVersion: 'reinvestment-v1',
@@ -944,6 +1123,56 @@ export class BaseInputsController {
           : fiscalYear,
       fiscalYear: result.fiscalYear ? fiscalYear : undefined,
     };
+    if (result.period) {
+      const periods = [
+        result.period,
+        ...(result.fiscalYear?.period ? [result.fiscalYear.period] : []),
+      ];
+      const first = periods.map((p) => p.start).sort()[0];
+      const local = refs.filter(
+        (f) =>
+          f.cik === cik &&
+          f.reportDate &&
+          f.reportDate >= first &&
+          f.reportDate <= result.period!.end &&
+          ['10-K', '10-Q', '8-K'].includes(f.formType),
+      );
+      const research =
+        (await this.db.aiSummary
+          ?.findMany({
+            where: {
+              companyCik: cik,
+              accessionNumber: { in: local.map((f) => f.accessionNumber) },
+              section: {
+                in: [
+                  'annualResearch',
+                  'quarterlyResearch',
+                  'quarterlyResearch.basic-review',
+                  'materialEvents',
+                  'materialEvents.basic-review',
+                  'materialEvents.revalidated',
+                ],
+              },
+            },
+            orderBy: { updatedAt: 'desc' },
+            select: {
+              id: true,
+              summaryJson: true,
+              filingType: true,
+              filingDate: true,
+              accessionNumber: true,
+            },
+          })
+          .catch(() => [])) ?? [];
+      for (const period of periods)
+        period.normalization = normalizationCoverage(
+          period,
+          notes,
+          [...extra, ...noteFacts],
+          local,
+          research,
+        );
+    }
     return result;
   }
 }

@@ -6,6 +6,7 @@ export const sources = {
   impliedErp: nyu + 'pc/implprem/ERPbymonth.xlsx',
   countryRiskPremiums: nyu + 'New_Home_Page/datacurrent.html',
   industryBetas: nyu + 'pc/datasets/betas.xls',
+  researchLives: nyu + 'pc/R&DConv.xls',
   ratingSpreads: nyu + 'pc/ratings.xls',
   ratingPage: nyu + 'New_Home_Page/datafile/ratings.html',
 };

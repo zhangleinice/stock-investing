@@ -47,7 +47,7 @@ export function Securities({
         scroll={{ x: 850 }}
         columns={[
           {
-            title: '证券 · 来源',
+            title: '证券 · 披露日',
             render: (_, { security: s }) => (
               <Tooltip
                 title={
@@ -73,16 +73,7 @@ export function Securities({
                 <span>
                   {s.ticker} {names[s.kind]}
                   <br />
-                  {s.sources.map((x) => (
-                    <a
-                      key={x.url}
-                      href={x.url}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      SEC {x.filed}{' '}
-                    </a>
-                  ))}
+                  {[...new Set(s.sources.map((x) => x.filed))].join('、')}
                 </span>
               </Tooltip>
             ),
@@ -195,9 +186,9 @@ export function Securities({
       })}
       <Flex wrap gap={8}>
         {r.warnings.map((x) => (
-          <a key={x.url} href={x.url} target="_blank" rel="noreferrer">
+          <span key={x.url}>
             季后融资 {x.filed} · {x.amount}
-          </a>
+          </span>
         ))}
       </Flex>
       <Typography.Text type="secondary">

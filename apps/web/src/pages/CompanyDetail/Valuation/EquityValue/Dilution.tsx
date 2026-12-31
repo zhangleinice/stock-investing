@@ -58,7 +58,7 @@ export function Dilution({
     <>
       {r.awards.map((a) => (
         <div key={a.kind}>
-          {labels[a.kind]} · {a.tag} {a.member} · {a.context}
+          {labels[a.kind]} · {a.asOf}
         </div>
       ))}
       <div>
@@ -76,16 +76,6 @@ export function Dilution({
               {r.factors[i] ?? '—'}
             </div>
           ))}
-          {c?.filing && (
-            <a
-              style={{ color: 'white' }}
-              target="_blank"
-              rel="noreferrer"
-              href={c.filing.url}
-            >
-              SEC 原文
-            </a>
-          )}
         </>
       }
     >
@@ -157,12 +147,12 @@ export function Dilution({
               </Text>
             </Tooltip>
             {latest ? (
-              <a href={latest.url} target="_blank" rel="noreferrer">
-                SEC · {latest.asOf}
+              <span>
+                统计日 {latest.asOf}
                 {latest.asOf !== c?.filing?.end
                   ? '（历史年报，须复核后续变动）'
                   : ''}
-              </a>
+              </span>
             ) : (
               <Text type="secondary">未取得可靠期末披露</Text>
             )}

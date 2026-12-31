@@ -431,3 +431,5 @@ export * from './valuation-v2/terminal.js';
 export * from './valuation-v2/discount.js';
 export * from './valuation-v2/equity-adjustments.js';
 export * from './valuation-v2/intrinsic-value.js';
+export * from './valuation-v2/normalization.js';
+export * from './valuation-v2/lease-assessment.js';

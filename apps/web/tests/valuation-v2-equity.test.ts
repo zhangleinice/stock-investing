@@ -57,7 +57,7 @@ test('one table with eight rows, linked claims read only, no permanent inputs', 
   const html = renderToStaticMarkup(createElement(EquityValue, props));
   assert.match(
     html,
-    /估值调整及内在价值.*财报参考值.*实际采用值.*来源及状态.*调整后企业价值.*普通股股权价值/,
+    /估值调整及内在价值.*财报参考值.*实际采用值.*状态及说明.*调整后企业价值.*普通股股权价值/,
   );
   assert.equal((html.match(/第四阶段联动/g) ?? []).length, 2);
   assert.equal((html.match(/无需调整<\/span>/g) ?? []).length, 6);

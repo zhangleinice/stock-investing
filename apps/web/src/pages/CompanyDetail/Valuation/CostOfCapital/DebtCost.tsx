@@ -72,16 +72,7 @@ export function DebtCost({
     });
   const setYtm = (patch: Partial<typeof ytm>) =>
     onChange({ ...draft, ytm: { ...ytm, ...patch } });
-  const spread: Cell = [
-    '参考违约利差',
-    band ? (
-      <Tooltip title={'工作簿第 ' + band.row + ' 行'}>
-        {percent(band.spread)}
-      </Tooltip>
-    ) : (
-      '—'
-    ),
-  ];
+  const spread: Cell = ['参考违约利差', band ? percent(band.spread) : '—'];
   const dateField = (value: string, set: (date: string) => void) => (
     <Input
       aria-label="债务数据日期"
@@ -192,7 +183,6 @@ export function DebtCost({
         ]);
       return [...rows, spread];
     }
-    const sources = ref?.sources ?? [];
     const next =
       table && r.ratingClass && band
         ? table[r.ratingClass].bands.find((b) => b.lower > band.lower)
@@ -214,21 +204,6 @@ export function DebtCost({
                 报表费用 {fmt(ref?.value)}{' '}
                 百万美元，已含融资租赁利息不重复计入。资本化利息未加回，保障倍数可能偏高。
               </div>
-              {sources.map((x, i) => (
-                <div key={i}>
-                  <a
-                    style={{ color: 'white', textDecoration: 'underline' }}
-                    target="_blank"
-                    rel="noreferrer"
-                    href={x.url}
-                  >
-                    {x.concept} · {x.filed}
-                  </a>
-                  <div>
-                    {x.start} 至 {x.end} {fmt(x.val / 1e6)}
-                  </div>
-                </div>
-              ))}
               {adjustment.leaseStatus === 'reconciled' && (
                 <div>
                   租赁利息增量 {fmt(adjustment.effects?.interestChange)}
@@ -237,9 +212,7 @@ export function DebtCost({
             </>
           }
         >
-          <span style={{ cursor: 'help', borderBottom: '1px dotted' }}>
-            {fmt(r.interestExpense)}
-          </span>
+          <span style={{ cursor: 'help' }}>{fmt(r.interestExpense)}</span>
         </Tooltip>,
       ],
       [
@@ -312,12 +285,10 @@ export function DebtCost({
             </>
           )}
           {ratings?.data && (
-            <Tooltip title={ratings.version + ' · ' + ratings.fetchedAt}>
-              <a target="_blank" rel="noreferrer" href={ratings.source.url}>
-                Damodaran {ratings.dataDate}
-                {ratings.status === 'stale' ? ' · 过期' : ''}
-              </a>
-            </Tooltip>
+            <span>
+              Damodaran {ratings.dataDate}
+              {ratings.status === 'stale' ? ' · 过期' : ''}
+            </span>
           )}
         </Flex>
       )}

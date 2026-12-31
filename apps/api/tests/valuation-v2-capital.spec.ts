@@ -169,6 +169,12 @@ test('debt and tax shield gate leveraged beta only. CRP is additive only when en
 test('only reconciled lease debt replaces book amount. approval changes with source', () => {
   const adjusted = { ...input.debt!, financingDebt: 130000 };
   expect(bookDebt(input, 'disabled')?.value).toBe(129823);
+  const uncertain = {
+    ...input,
+    debt: { ...input.debt!, excludesOperatingLeases: false },
+  };
+  expect(bookDebt(uncertain, 'disabled')).toBeNull();
+  expect(bookDebt(uncertain, 'reconciled', adjusted)).toBeNull();
   expect(bookDebt(input, 'ebitOnly', adjusted)).toBeNull();
   expect(bookDebt(input, 'reconciled', adjusted)?.value).toBe(130000);
   expect(

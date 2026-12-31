@@ -82,12 +82,27 @@ test('joint TTM rejects mixed currencies, dates, amounts and filing versions', (
   expect(assembleBase('0000000002', [row], null, [], []).period).toBeNull();
 });
 test('research cohorts start amortizing next year; incomplete windows remain missing', () => {
-  expect(researchRoll([60, 40, 20])).toEqual({
+  expect(researchRoll([60, 40, 20])).toMatchObject({
     amortization: 30,
     opening: 50,
     closing: 80,
     change: 30,
   });
+  expect(researchRoll([60, 40, 20])?.cohorts).toEqual([
+    { eligible: 60, amortization: 0, remainingRatio: 1, remainingAsset: 60 },
+    { eligible: 40, amortization: 20, remainingRatio: 0.5, remainingAsset: 20 },
+    { eligible: 20, amortization: 10, remainingRatio: 0, remainingAsset: 0 },
+  ]);
+  for (let n = 1; n <= 10; n++) {
+    const roll = researchRoll(
+      Array.from({ length: n + 1 }, (_, i) => 100 - i),
+    )!;
+    expect(roll.opening + 100 - roll.amortization).toBeCloseTo(
+      roll.closing,
+      10,
+    );
+    expect(roll.cohorts.at(-1)?.remainingAsset).toBe(0);
+  }
   expect(researchRoll([60, 0])).toMatchObject({ change: 60 });
   expect(researchRoll([60, null])).toBeNull();
 });

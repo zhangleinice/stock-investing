@@ -40,7 +40,6 @@ const overview: Key[] = [
   'taxRate',
   'nopat',
   'netCapex',
-  'ppeNetReference',
   'openingNwc',
   'closingNwc',
   'balanceChange',
@@ -63,7 +62,6 @@ function format(k: Key, n: number | null) {
   );
 }
 function cell(
-  cik: string,
   p: InvestmentPeriod,
   k: Key,
   reference?: HistoricalInvestmentPeriod['reference'],
@@ -75,7 +73,10 @@ function cell(
     original.status === 'missing'
       ? reference[k]
       : undefined;
-  const x = fallback ?? original;
+  const x =
+    k === 'netCapex' && original.status === 'missing'
+      ? (p.displayNet ?? reference?.netCapex ?? original)
+      : (fallback ?? original);
   return (
     <Tooltip
       title={
@@ -100,26 +101,6 @@ function cell(
             {x.reason}
             {fallback && <div>正式值缺失：{original.reason}</div>}
           </div>
-          {x.accessions.map((a) => (
-            <div key={a}>
-              <a
-                style={{ color: 'white', textDecoration: 'underline' }}
-                href={
-                  'https://www.sec.gov/Archives/edgar/data/' +
-                  Number(cik) +
-                  '/' +
-                  a.replaceAll('-', '') +
-                  '/' +
-                  a +
-                  '-index.html'
-                }
-                target="_blank"
-                rel="noreferrer"
-              >
-                SEC · {a}
-              </a>
-            </div>
-          ))}
         </>
       }
     >
@@ -193,18 +174,12 @@ export function HistoricalReinvestment({
             rowKey="end"
             scroll={{ x: 1660 }}
             dataSource={[current]}
-            columns={overview
-              .filter(
-                (k) =>
-                  k !== 'ppeNetReference' ||
-                  current.metrics.ppeNetReference.value !== null,
-              )
-              .map((key) => ({
-                title: labels[key],
-                key,
-                align: 'right',
-                render: (_, p) => cell(data.cik, p, key),
-              }))}
+            columns={overview.map((key) => ({
+              title: labels[key],
+              key,
+              align: 'right',
+              render: (_, p) => cell(p, key),
+            }))}
           />
         ) : (
           <Typography.Text type="secondary">
@@ -220,8 +195,7 @@ export function HistoricalReinvestment({
         <Typography.Text strong>历史报表 · 最近十个完整财年</Typography.Text>
         <Typography.Text type="secondary">
           * 仅供参考，含未核准的分项小计。—
-          表示缺失或不适用。悬停查看口径、缺失原因及 SEC
-          来源。再投资额和再投资率优先展示正式值，星号参考值不计入均值或预测。
+          表示缺失或不适用。悬停查看计算口径与缺失原因。再投资额和再投资率优先展示正式值，星号参考值不计入均值或预测。
         </Typography.Text>
         <Table<{ metric: Key }>
           size="small"
@@ -242,7 +216,7 @@ export function HistoricalReinvestment({
               key: p?.end ?? title,
               align: 'right' as const,
               render: (_: unknown, { metric: key }: { metric: Key }) =>
-                p ? cell(data.cik, p, key, p.reference) : '—',
+                p ? cell(p, key, p.reference) : '—',
             })),
             {
               title: '均值（样本）',

@@ -86,8 +86,9 @@
 
 ## 常用入口与安全验证
 
-- `npm run update:references`：显式更新 V2 五类宏观及行业数据。先从根目录安装含开发依赖的工作区并运行 `npm run build:api`。默认访问 FRED 和 Damodaran，仅读取后端环境（可在 `apps/api/.env` 配置 `FRED_API_KEY`，未配置或 API 不可用时改用 CSV）。不调用 SEC、AI 或数据库。可用 `npm run update:references -- riskFreeRate` 单独更新，其他键为 `impliedErp`、`countryRiskPremiums`、`industryBetas`、`ratingSpreads`。
-  - 离线导入用 `npm run update:references -- all --dir <目录>`。按需准备 `DGS10.csv`、`ERPbymonth.xlsx`、`datacurrent.html` 和其中最新国家表原文件、`betas.xls`、`ratings.xls` 及 `ratings.html`。本地文件同样会发布正式缓存，须来自可信官方来源。
+- `npm run update:references`：显式更新 V2 五类宏观及行业数据和研发年限参考。先从根目录安装含开发依赖的工作区并运行 `npm run build:api`。默认访问 FRED 和 Damodaran，仅读取后端环境（可在 `apps/api/.env` 配置 `FRED_API_KEY`，未配置或 API 不可用时改用 CSV）。不调用 SEC、AI 或数据库。可用 `npm run update:references -- riskFreeRate` 单独更新，其他键为 `impliedErp`、`countryRiskPremiums`、`industryBetas`、`ratingSpreads`。
+  - 单独更新研发行业年限用 `npm run update:references -- researchLives`。从 Damodaran 的 `R&DConv.xls` 提取行业表，发布 `research-lives.json`。工作簿未提供观测日期，按抓取时间和内容版本追溯。
+  - 离线导入用 `npm run update:references -- all --dir <目录>`。按需准备 `DGS10.csv`、`ERPbymonth.xlsx`、`datacurrent.html` 和其中最新国家表原文件、`betas.xls`、`ratings.xls`、`ratings.html` 及 `R&DConv.xls`。本地文件同样会发布正式缓存，须来自可信官方来源。
   - 发布到 `apps/api/data/valuation-references/`，需持久化该目录。失败集保留旧版，命令以非零状态退出。进程被强制终止后如遗留 `.lock` 目录，确认没有同集维护进程后才可清除相应空锁目录。通过 `GET /api/valuation-v2/references` 核对各集日期、版本、时效及最近错误。公司 FULL 不负责这些参考集。
 - `npm run update:wacc` / `npm run update:pe`：正式行业更新，**会联网并写JSON**，需显式执行。
 - `npm run test:db`：隔离数据库验收，**会迁移及写测试数据库**，需显式执行。

@@ -66,7 +66,7 @@ function excel<K extends ReferenceKey>(
   key: K,
   url: string,
   bytes: Buffer,
-  dataDate: string,
+  dataDate: Candidate<K>['dataDate'],
   fields: string,
   data: ReferenceData[K],
 ): Candidate<K> {
@@ -394,7 +394,48 @@ export async function workbook(
 ) {
   if (key === 'countryRiskPremiums') return countryData(get, until);
   const bytes = await get(sources[key]);
+  if (key === 'researchLives') return parseResearchLives(bytes);
   if (key === 'ratingSpreads')
     return parseRatings(bytes, await get(sources.ratingPage));
   return key === 'industryBetas' ? parseBetas(bytes) : parseErp(bytes, until);
+}
+
+export function parseResearchLives(bytes: Buffer) {
+  const name = 'Amortizable Lives Look-up Table';
+  const { rows, ws } = sheet(bytes, name);
+  const header = rows.findIndex((r) => text(r[0]) === 'Industry Name');
+  check(
+    header >= 0 && text(rows[header][1]) === 'Amortization Period',
+    '研发年限表头变化',
+  );
+  const offset = XLSX.utils.decode_range(ws['!ref']!).s.r;
+  const seen = new Set<string>();
+  const data: ReferenceData['researchLives'] = [];
+  rows.slice(header + 1).forEach((r, i) => {
+    if (r[0] == null && r[1] == null) return;
+    const industry = text(r[0]),
+      years = r[1];
+    check(industry && !seen.has(industry.toLowerCase()), '研发行业缺失或重复');
+    check(
+      typeof years === 'number' &&
+        Number.isInteger(years) &&
+        years >= 1 &&
+        years <= 10,
+      '无效研发年限',
+    );
+    seen.add(industry.toLowerCase());
+    data.push({ industry, years, sheet: name, row: offset + header + i + 2 });
+  });
+  check(data.length > 0, '研发年限表为空');
+  const result = excel(
+    'researchLives',
+    sources.researchLives,
+    bytes,
+    null,
+    'Industry Name / Amortization Period',
+    data,
+  );
+  result.precision = 'unknown';
+  result.source.unit = 'years';
+  return result;
 }

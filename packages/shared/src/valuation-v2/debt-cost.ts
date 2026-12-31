@@ -35,7 +35,7 @@ export interface DebtInputs {
   adjustment: Pick<
     ReturnType<typeof adjustBase>,
     'adjusted' | 'leaseStatus' | 'effects'
-  >;
+  > & { leaseBasis?: 'estimated' | 'verified'; leaseScope?: string };
   leaseScopeMatched: boolean;
   debtFree: boolean;
   rf: number | null;
@@ -202,6 +202,7 @@ export function debtCost(input: DebtInputs): DebtCostResult {
         ebit,
         interest,
         adjustment.leaseStatus,
+        adjustment.leaseScope,
         change,
       ];
     } else {

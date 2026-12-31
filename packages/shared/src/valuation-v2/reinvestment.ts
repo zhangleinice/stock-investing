@@ -46,6 +46,8 @@ export interface InvestmentInputs {
   closingCapital: InvestmentFact;
 }
 export interface InvestmentPeriod {
+  breakdown?: { depreciation: InvestmentFact; amortization: InvestmentFact };
+  displayNet?: InvestmentFact;
   start: string;
   end: string;
   label: string;
@@ -134,26 +136,32 @@ export function investmentMetrics(
   };
 }
 
+// Selection for presentation only. Formal reinvestment always reads metrics.netCapex.
+export function selectNetInvestment(m: InvestmentInputs) {
+  const { netCapex, da, ppeNetReference, financeLease, netReference } = m;
+  if (netCapex.status === 'verified' && netCapex.value !== null)
+    return { scope: 'full', display: netCapex } as const;
+  if (da.value === null)
+    return { scope: 'ppe', display: ppeNetReference } as const;
+  if (financeLease.status === 'verified' && financeLease.value !== null)
+    return {
+      scope: 'cash+finance',
+      display: combineInvestment(
+        [netReference, financeLease],
+        '现金 PP&E + 新增融资租赁资产 − D&A。' + netCapex.reason,
+        (a, b) => a + b,
+        true,
+      ),
+    } as const;
+  return { scope: 'cash', display: netReference } as const;
+}
+
 // Only for annual display. Never substitute these values into investmentMetrics.
 export function historicalReference(
   m: InvestmentPeriod['metrics'],
   deltaNwc: InvestmentFact,
 ): NonNullable<HistoricalInvestmentPeriod['reference']> {
-  const lease = m.financeLease;
-  // PP&E reference already includes finance ROU. The cash-only reference does not.
-  const net =
-    m.netCapex.status === 'verified'
-      ? m.netCapex
-      : m.da.value === null
-        ? m.ppeNetReference
-        : lease.status === 'verified'
-          ? combineInvestment(
-              [m.netReference, lease],
-              '现金 PP&E + 新增融资租赁资产 − D&A。' + m.netCapex.reason,
-              (a, b) => a + b,
-              true,
-            )
-          : m.netReference;
+  const net = selectNetInvestment(m).display;
   const netCapex = investmentFact(
     net.value,
     net.reason,
@@ -265,17 +273,36 @@ export function adjustedInvestment(
     leaseEnabled && lease?.method !== 'reconciled'
       ? investmentFact(null, '租赁负债在两端营运资本中的排除范围待复核')
       : raw.deltaNwc;
+  const estimated = result.leaseBasis === 'estimated' && leaseEnabled;
+  const metrics = investmentMetrics({
+    ...raw,
+    ebit,
+    nopat,
+    openingCapital,
+    closingCapital,
+    netCapex,
+    deltaNwc,
+    netReference: adjustedNet(raw.netReference),
+    ppeNetReference: adjustedNet(raw.ppeNetReference),
+  });
+  if (estimated) {
+    for (const k of [
+      'netCapex',
+      'reinvestment',
+      'reinvestmentRate',
+      'nopat',
+    ] as const) {
+      const x = metrics[k];
+      if (x.value !== null)
+        metrics[k] = ref(x.value, '含已确认租赁估算。' + x.reason, x);
+    }
+  }
   return {
     ...source,
-    metrics: investmentMetrics({
-      ...raw,
-      ebit,
-      nopat,
-      openingCapital,
-      closingCapital,
-      netCapex,
-      deltaNwc,
-      netReference: adjustedNet(raw.netReference),
-    }),
+    displayNet:
+      netCapex.status === 'verified'
+        ? metrics.netCapex
+        : adjustedNet(selectNetInvestment(raw).display),
+    metrics,
   };
 }

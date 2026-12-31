@@ -4,13 +4,18 @@ import { join } from 'node:path';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import * as XLSX from 'xlsx';
-import { betaCandidate, ratingBand } from '@company-research/shared';
+import {
+  researchCandidate,
+  betaCandidate,
+  ratingBand,
+} from '@company-research/shared';
 import { configureApp } from '../src/setup';
 import { ReferencesController } from '../src/modules/valuation/references/references.controller';
 import * as cache from '../src/modules/valuation/references/cache';
 import { fred, sources } from '../src/modules/valuation/references/sources';
 import {
   parseBetas,
+  parseResearchLives,
   parseErp,
   parseCountry,
   parseRatings,
@@ -283,6 +288,67 @@ describe('global reference cache', () => {
     await rm(dir, { recursive: true, force: true });
   });
   const read = () => cache.readReferences(dir, now);
+  test('R&D lookup is independent of Beta and keeps a reliable version on failure', async () => {
+    const parse = (rows: unknown[][]) =>
+      parseResearchLives(
+        book('Amortizable Lives Look-up Table', [
+          ['Industry Name', 'Amortization Period'],
+          ...rows,
+        ]),
+      );
+    const snapshot = parse([
+      ['Computer & Peripherals', 5],
+      ['Computer Software & Svcs', 3],
+      ['Internet', 3],
+      ['Beverage (Soft Drink)', 3],
+    ]);
+    expect(snapshot.dataDate).toBeNull();
+    expect(snapshot.data[0]).toMatchObject({ row: 2, years: 5 });
+    expect(researchCandidate(snapshot.data, '3571')).toMatchObject({
+      exact: true,
+      row: { years: 5 },
+    });
+    expect(researchCandidate(snapshot.data, '7370')).toMatchObject({
+      exact: false,
+      row: { years: 3 },
+      alternative: { industry: 'Internet' },
+    });
+    expect(researchCandidate(snapshot.data, '7372')?.exact).toBe(true);
+    expect(researchCandidate(snapshot.data, '2080')?.exact).toBe(false);
+    expect(researchCandidate(snapshot.data, '0000')).toBeNull();
+    expect(() => parse([['Internet', 1.5]])).toThrow();
+    expect(() =>
+      parseResearchLives(
+        book('Amortizable Lives Look-up Table', [
+          ['Industry Name', 'Years'],
+          ['Internet', 3],
+        ]),
+      ),
+    ).toThrow();
+    await cache.updateReference(
+      'researchLives',
+      async () => ({ snapshot }),
+      dir,
+      now,
+    );
+    await expect(
+      cache.updateReference(
+        'researchLives',
+        async () => ({
+          snapshot: parse([
+            ['Internet', 3],
+            ['Internet', 7],
+          ]),
+        }),
+        dir,
+        now,
+      ),
+    ).rejects.toThrow();
+    expect((await read()).researchLives).toMatchObject({
+      status: 'stale',
+      data: snapshot.data,
+    });
+  });
   test('missing, atomic publish, independent failure, unchanged version, rollback and corruption', async () => {
     const update = (fn = source) =>
       cache.updateReference('riskFreeRate', fn, dir, now);

@@ -99,6 +99,7 @@ export function calculateWacc(inputs: WaccInputs) {
     filing,
     book?.key,
     lease,
+    adjustment.leaseScope,
     period?.end,
   ]);
   const issues: string[] = [];
@@ -264,7 +265,10 @@ export function calculateWacc(inputs: WaccInputs) {
   return {
     ...equity,
     securities: sec,
-    estimated: sec.active || market.method !== 'manual',
+    estimated:
+      adjustment.leaseBasis === 'estimated' ||
+      sec.active ||
+      market.method !== 'manual',
     specialWeight: review ? null : specialWeight,
     specialContribution: review ? null : specialContribution,
     leverage,

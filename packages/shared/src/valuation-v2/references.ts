@@ -35,7 +35,14 @@ export type RatingTables = Record<
     bands: SpreadBand[];
   }
 >;
+export interface ResearchLife {
+  industry: string;
+  years: number;
+  sheet: string;
+  row: number;
+}
 export interface ReferenceData {
+  researchLives: ResearchLife[];
   riskFreeRate: { rate: number };
   impliedErp: { erp: number; treasuryRate: number };
   countryRiskPremiums: CountryPremium[];
@@ -53,8 +60,8 @@ export interface ReferenceSnapshot<K extends ReferenceKey> {
     unit: string;
     supportUrl?: string;
   };
-  dataDate: string;
-  precision: 'day' | 'month';
+  dataDate: K extends 'researchLives' ? null : string;
+  precision: 'day' | 'month' | 'unknown';
   publishedAt: string | null;
   revisedAt: string | null;
   sourceSha256: string;
@@ -99,4 +106,42 @@ export function betaCandidate(rows: IndustryBeta[], sic: string | null) {
   return row
     ? { row, exact: !!exact, basis: exact ? 'SIC ' + sic : approx.basis }
     : null;
+}
+
+// The workbook and the US Beta table use different industry vocabularies.
+// Only reviewed crosswalks and literal matches may suggest an industry.
+const researchAliases: Record<string, string> = {
+  'Computers/Peripherals': 'Computer & Peripherals',
+  'Software (System & Application)': 'Computer Software & Svcs',
+  'Drugs (Pharmaceutical)': 'Drug',
+  'Oil/Gas (Integrated)': 'Petroleum (Integrated)',
+  'Beverage (Soft)': 'Beverage (Soft Drink)',
+  'Computer Services': 'Computer Software & Svcs',
+};
+export function researchCandidate(rows: ResearchLife[], sic?: string | null) {
+  if (!sic || !/^\d{4}$/.test(sic)) return null;
+  const fallback =
+    sic === '2080'
+      ? {
+          industry: 'Beverage (Soft)',
+          basis: 'SIC 2080 为饮料大类，请核实是否适用软饮料。',
+        }
+      : SIC_WACC_APPROXIMATIONS[sic];
+  const mapped = SIC_WACC_MAP[sic] ?? fallback?.industry;
+  const row = rows.find(
+    (r) => r.industry === (researchAliases[mapped] ?? mapped),
+  );
+  if (!row) return null;
+  const alternative =
+    mapped === 'Computer Services'
+      ? rows.find((r) => r.industry === 'Internet')
+      : undefined;
+  return {
+    row,
+    alternative,
+    exact: !!SIC_WACC_MAP[sic],
+    basis: alternative
+      ? 'SIC ' + sic + ' 涵盖多种计算机服务，请核实行业。'
+      : (fallback?.basis ?? 'SIC ' + sic + ' · ' + mapped),
+  };
 }

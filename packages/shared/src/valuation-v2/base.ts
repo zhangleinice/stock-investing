@@ -1,3 +1,4 @@
+import { selectNetInvestment } from './reinvestment.js';
 // Monetary amounts in USD millions. Rates are decimal fractions.
 export interface BaseSource {
   concept: string;
@@ -9,6 +10,9 @@ export interface BaseSource {
   url: string;
   hash?: string;
   context?: string;
+  decimals?: string | number;
+  originalConcept?: string;
+  financeInterestIncluded?: boolean;
 }
 export interface BaseAmount {
   value: number | null;
@@ -33,6 +37,7 @@ export interface InterestExpense extends BaseAmount {
   reason?: string;
 }
 export interface BasePeriod {
+  normalization?: import('./normalization.js').NormalizationCoverage;
   interestExpense?: InterestExpense;
   investment?: BaseInvestment;
   start: string;
@@ -42,6 +47,7 @@ export interface BasePeriod {
   rd: BaseAmount;
 }
 export interface LeasePoint {
+  rounding?: { difference: number; components: BaseSource[] };
   end: string;
   debt: BaseAmount;
   // Annual decimal rate, not a dollar amount.
@@ -65,6 +71,24 @@ export interface BaseInputs {
     'expense' | 'asset' | 'debt' | 'openingDebt' | 'additions',
     BaseAmount
   > & {
+    current?: BaseAmount;
+    noncurrent?: BaseAmount;
+    financeDebt?: BaseAmount;
+    financeInterest?: BaseAmount;
+    remainingYears?: BaseAmount;
+    shortTerm?: BaseAmount;
+    variable?: BaseAmount;
+    liabilityConflict?: boolean;
+    review?: {
+      unnecessary?: boolean;
+      expenseScope?: boolean;
+      separateInvestment?: boolean;
+      financeIncluded?: boolean;
+      nwcExcludedBoth?: boolean;
+      movementOther?: number;
+      directShield?: number;
+      evidence: string;
+    };
     payments?: BaseAmount;
     depreciation?: BaseAmount;
     points?: LeasePoint[];
@@ -81,6 +105,7 @@ export type LeaseField =
   | 'shield';
 export interface BaseDraft {
   normalize?: boolean;
+  excludedResearch?: number;
   includesResearch?: boolean;
   includesLease?: boolean;
   normalized?: number | null;
@@ -91,6 +116,8 @@ export interface BaseDraft {
     Record<'opening' | 'closing' | 'amortization', number | null>
   >;
   leaseEnabled?: boolean;
+  leaseBasis?: 'verified' | 'estimated';
+  leaseScope?: string;
   lease?: Partial<Record<LeaseField, number | null>>;
 }
 const valid = (v: unknown): v is number =>
@@ -100,9 +127,15 @@ export function researchRoll(values: (number | null)[]) {
   const life = values.length - 1;
   if (life < 1 || !values.every(positiveOrZero)) return null;
   const amortization = values.slice(1).reduce((s, v) => s + v, 0) / life;
-  const closing = values.reduce((s, v, i) => s + (v * (life - i)) / life, 0);
+  const cohorts = values.map((eligible, i) => ({
+    eligible,
+    amortization: i === 0 ? 0 : eligible / life,
+    remainingRatio: (life - i) / life,
+    remainingAsset: (eligible * (life - i)) / life,
+  }));
+  const closing = cohorts.reduce((s, row) => s + row.remainingAsset, 0);
   const change = values[0] - amortization;
-  return { amortization, opening: closing - change, closing, change };
+  return { amortization, opening: closing - change, closing, change, cohorts };
 }
 
 // A pre-tax estimate is not authorization to adjust financing or cash flows.
@@ -124,6 +157,22 @@ export function operatingLeaseEstimate(data: BaseInputs) {
       change: expense - actual,
     };
   }
+  const estimate = leaseInterest(data);
+  if (estimate.error !== undefined) return { error: estimate.error };
+  const { interest, quarterly } = estimate;
+  if (!Number.isFinite(interest) || interest > expense)
+    return { error: '隐含利息超过经营租赁费用' };
+  return {
+    method: quarterly ? ('quarterly' as const) : ('endpoints' as const),
+    expense,
+    depreciation: expense - interest,
+    interest,
+    change: interest,
+  };
+}
+
+export function leaseInterest({ period, lease }: BaseInputs) {
+  if (!period) return { error: '缺少基期' };
   const points = lease.points ?? [];
   const last = points.at(-1);
   if (
@@ -152,17 +201,8 @@ export function operatingLeaseEstimate(data: BaseInputs) {
       2 /
       (points.length - 1);
   }
-  if (!Number.isFinite(interest) || interest > expense)
-    return { error: '隐含利息超过经营租赁费用' };
-  return {
-    method: quarterly ? ('quarterly' as const) : ('endpoints' as const),
-    expense,
-    depreciation: expense - interest,
-    interest,
-    change: interest,
-  };
+  return { interest, quarterly };
 }
-
 export function adjustBase(data: BaseInputs, draft: BaseDraft) {
   const errors: string[] = [];
   const original = data.period?.ebit.value ?? null,
@@ -181,8 +221,37 @@ export function adjustBase(data: BaseInputs, draft: BaseDraft) {
           (_, i) => data.research[i]?.value ?? draft.research?.[i] ?? null,
         )
       : [];
-  const current = data.research[0]?.value ?? draft.research?.[0];
-  let rd = researchRoll(schedule);
+  const exclusion =
+    draft.normalize && draft.capitalize ? (draft.excludedResearch ?? 0) : 0;
+  if (exclusion !== 0) {
+    if (
+      !positiveOrZero(exclusion) ||
+      !valid(schedule[0]) ||
+      exclusion > schedule[0]
+    )
+      errors.push('研发交集无法核准');
+    else schedule[0] -= exclusion;
+  }
+  const current = schedule[0] ?? data.research[0]?.value ?? draft.research?.[0];
+  const roll = researchRoll(schedule);
+  const cohorts = roll?.cohorts.map((row, i) => {
+    const sources = data.research[i]?.sources ?? [];
+    const excluded = i === 0 ? exclusion : 0;
+    return {
+      ...row,
+      excluded,
+      original: data.research[i]?.value ?? row.eligible + excluded,
+      end:
+        i === 0
+          ? data.period?.end
+          : sources
+              .map((s) => s.end)
+              .sort()
+              .at(-1),
+      sources,
+    };
+  });
+  let rd: Omit<NonNullable<typeof roll>, 'cohorts'> | null = roll;
   const { opening, closing, amortization } = draft.researchBalances ?? {};
   if (
     !rd &&
@@ -262,12 +331,25 @@ export function adjustBase(data: BaseInputs, draft: BaseDraft) {
         shield,
       };
   }
-  // The cash PP&E / complete D&A spread is a reference, not a verified FCFF input.
+  const period = data.period;
+  const matched =
+    data.kind === 'FY'
+      ? (data.reinvestment?.fiscalYear ?? data.reinvestment?.base)
+      : data.reinvestment?.base;
+  const spending =
+    matched && matched.start === period?.start && matched.end === period.end
+      ? matched
+      : undefined;
+  const selection = spending && selectNetInvestment(spending.metrics);
+  // Legacy responses have only the cash PP&E / complete D&A reference.
   const investment = data.period?.investment;
   const capex = investment?.capex.value,
     da = investment?.da.value;
-  const netCapex =
-    positiveOrZero(capex) && positiveOrZero(da) ? capex - da : null;
+  const netCapex = selection
+    ? selection.display.value
+    : positiveOrZero(capex) && positiveOrZero(da)
+      ? capex - da
+      : null;
   const rdDelta = draft.capitalize ? rd?.change : 0;
   const leaseDelta = draft.leaseEnabled ? lease?.netInvestment : 0;
   const adjustedNetCapex =
@@ -314,10 +396,27 @@ export function adjustBase(data: BaseInputs, draft: BaseDraft) {
   );
   return {
     errors,
+    leaseBasis: draft.leaseBasis,
+    leaseScope: draft.leaseScope,
     netCapex,
     adjustedNetCapex,
+    spending,
+    netScope: selection?.scope ?? 'cash',
     netCapexStatus:
-      adjustedNetCapex === null ? ('missing' as const) : ('reference' as const),
+      netCapex === null
+        ? 'missing'
+        : selection?.scope === 'full'
+          ? 'verified'
+          : 'reference',
+    adjustedNetCapexStatus:
+      adjustedNetCapex === null
+        ? 'missing'
+        : selection?.scope === 'full' &&
+            (!draft.leaseEnabled ||
+              (lease?.method === 'reconciled' &&
+                draft.leaseBasis !== 'estimated'))
+          ? 'verified'
+          : 'reference',
     capital: {
       beginning,
       ending,
@@ -336,6 +435,7 @@ export function adjustBase(data: BaseInputs, draft: BaseDraft) {
       taxBase !== null && original !== null ? taxBase - original : null,
     rd,
     schedule,
+    cohorts,
     manualRoll: !!rd && (!schedule.length || schedule.includes(null)),
     lease,
     leaseIssue,

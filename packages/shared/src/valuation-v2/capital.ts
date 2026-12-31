@@ -96,6 +96,7 @@ export function bookDebt(
     f = input?.filing;
   if (
     !base ||
+    !base.excludesOperatingLeases ||
     !f ||
     base.end !== f.end ||
     base.accession !== f.accession ||
@@ -107,7 +108,6 @@ export function bookDebt(
     status === 'disabled'
       ? base.financingDebt
       : status === 'reconciled' &&
-          base.excludesOperatingLeases &&
           adjusted?.end === base.end &&
           adjusted.accession === base.accession
         ? adjusted.financingDebt

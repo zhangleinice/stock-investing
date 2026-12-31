@@ -66,7 +66,10 @@ export function capitalSpending(p: BasePeriod, extra: BaseSource[]) {
     'RightOfUseAssetObtainedInExchangeForFinanceLeaseLiability',
   );
   const intangible = flow(legs, extra, 'PaymentsToAcquireIntangibleAssets');
-  const depreciation = flow(legs, extra, 'Depreciation');
+  // Full D&A may come from paired note disclosures absent from CompanyFacts.
+  const components = [...extra, ...(input?.da.sources ?? [])];
+  const depreciation = flow(legs, components, 'Depreciation');
+  const amortization = flow(legs, components, 'AmortizationOfIntangibleAssets');
   const acquisition = extra.some(
     (x) =>
       [
@@ -123,6 +126,7 @@ export function capitalSpending(p: BasePeriod, extra: BaseSource[]) {
         (a, b, c, d) => a + b + c - d,
       );
   return {
+    breakdown: { depreciation, amortization },
     cashCapex,
     da,
     intangible,
@@ -242,6 +246,7 @@ export function historicalPeriod(
     extra,
     flowData,
   );
+  const { breakdown, ...spending } = capitalSpending(p, extra);
   const metrics = investmentMetrics(
     {
       revenue,
@@ -250,7 +255,7 @@ export function historicalPeriod(
       nopat,
       openingCapital,
       closingCapital,
-      ...capitalSpending(p, extra),
+      ...spending,
       ...nwc,
     },
     roic,
@@ -260,6 +265,7 @@ export function historicalPeriod(
     start: p.start,
     end: p.end,
     metrics,
+    breakdown,
     ...(r ? { reference: historicalReference(metrics, cashReference) } : {}),
   };
 }

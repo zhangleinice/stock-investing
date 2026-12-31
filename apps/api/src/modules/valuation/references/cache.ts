@@ -13,6 +13,7 @@ const files = {
   impliedErp: 'implied-erp',
   countryRiskPremiums: 'country-risk-premiums',
   industryBetas: 'industry-betas-us',
+  researchLives: 'research-lives',
   ratingSpreads: 'rating-spreads',
 };
 export const keys = Object.keys(files) as ReferenceKey[];
@@ -44,8 +45,18 @@ async function atomic(path: string, value: unknown) {
     await rm(tmp, { force: true });
   }
 }
-function expired(s: ReferenceSnapshot<ReferenceKey>, now: Date) {
-  const d = new Date(s.dataDate + 'T00:00:00Z');
+function expired(
+  s: ReferenceSnapshot<ReferenceKey>,
+  now: Date,
+  checkedAt: string | null,
+) {
+  // Undated lookup assumptions are aged from the last successful check,
+  // never represented as a dated observation.
+  const d = new Date(
+    s.dataDate === null
+      ? (checkedAt ?? s.fetchedAt)
+      : s.dataDate + 'T00:00:00Z',
+  );
   if (s.key === 'riskFreeRate') {
     let days = 0;
     for (
@@ -119,7 +130,8 @@ export async function readReferences(
             (d) => !d || d.slice(0, 10) <= today,
           ),
         );
-        const stale = state.lastError || s.warning || expired(s, now);
+        const stale =
+          state.lastError || s.warning || expired(s, now, state.checkedAt);
         const warning =
           s.warning ??
           (stale ? '参考数据待核实，请核对来源日期及更新状态' : null);
@@ -171,7 +183,10 @@ export async function updateReference(
       );
       const prior = await load(path, key).catch(() => null);
       if (prior) {
-        check(snapshot.dataDate >= prior.dataDate, '拒绝回退至旧观测');
+        check(
+          (snapshot.dataDate ?? '') >= (prior.dataDate ?? ''),
+          '拒绝回退至旧观测',
+        );
         if (snapshot.dataDate === prior.dataDate) {
           check(
             (snapshot.revisedAt ?? '') >= (prior.revisedAt ?? ''),

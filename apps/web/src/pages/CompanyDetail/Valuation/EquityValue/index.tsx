@@ -154,25 +154,9 @@ export function EquityValue({
       <>
         {source && (
           <div>
-            <a
-              style={{ color: 'white', textDecoration: 'underline' }}
-              href={source.url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              SEC · {source.accession}
-            </a>{' '}
-            · {source.asOf}（披露 {source.filed}）
+            {source.asOf}（披露 {source.filed}）
           </div>
         )}
-        {r.ref?.components.map((x) => (
-          <div key={x.scope}>
-            {x.tag} {x.member}{' '}
-            {x.context === 'CompanyFacts' ? 'CompanyFacts' : ''} ·{' '}
-            {fmt(x.amount)}
-            {!r.ref?.scopes.includes(x.scope) && '（核对项，不另加减）'}
-          </div>
-        ))}
         {r.key === 'cash' &&
           '仅采用未计入经营价值的可支配现金，排除必要经营现金及受限部分。'}
         {r.key === 'otherLiabilities' &&
@@ -287,7 +271,7 @@ export function EquityValue({
                 render: (_, r) => controls(r),
               },
               {
-                title: '来源及状态',
+                title: '状态及说明',
                 render: (_, r) => (
                   <Tooltip title={details(r)}>
                     <Text
